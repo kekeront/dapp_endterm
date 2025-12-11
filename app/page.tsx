@@ -721,8 +721,8 @@ export default function Home() {
   // Подключение
   const connectWallet = async () => {
     if (typeof window !== "undefined" && (window as any).ethereum) {
-      const provider = new ethers.providers.Web3Provider((window as any).ethereum);
-      const signer = provider.getSigner();
+      const provider = new ethers.BrowserProvider((window as any).ethereum);
+      const signer = await provider.getSigner();
       setAccount(await signer.getAddress());
 
       const nftContract = new ethers.Contract(CONTRACT_ADDRESS, ABI, signer);
