@@ -764,9 +764,68 @@ export default function Home() {
     if (!contract) return;
     setLoading(true);
     try {
+      // 1. Минтим NFT на контракт
       const tx = await contract.mintCertificate(account, form.name, form.program, form.grade);
-      await tx.wait();
-      alert("Certificate Minted!");
+      const receipt = await tx.wait();
+      
+      // 2. Получаем tokenId из события Transfer
+      const transferEvent = receipt.logs.find((log: any) => {
+        try {
+          const parsed = contract.interface.parseLog(log);
+          return parsed?.name === "Transfer";
+        } catch {
+          return false;
+        }
+      });
+      
+      let tokenId;
+      if (transferEvent) {
+        const parsed = contract.interface.parseLog(transferEvent);
+        tokenId = parsed?.args?.tokenId?.toString();
+      } else {
+        // Если не нашли событие, получаем totalSupply
+        const totalSupply = await contract.totalSupply();
+        tokenId = (totalSupply - 1).toString();
+      }
+
+      // 3. Генерируем SVG для метаданных
+      const svgString = await contract.generateSVG(tokenId);
+      const base64Svg = btoa(svgString);
+      const imageDataUri = `data:image/svg+xml;base64,${base64Svg}`;
+
+      // 4. Отправляем метаданные на Pinata
+      const response = await fetch('/api/upload-metadata', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          tokenId: tokenId,
+          name: form.name,
+          program: form.program,
+          grade: form.grade,
+          image: imageDataUri
+        }),
+      });
+
+      const data = await response.json();
+      
+      if (data.success) {
+        const alternativeUrls = data.alternativeUrls?.join('\n') || '';
+        alert(
+          `✅ Certificate Minted Successfully!\n\n` +
+          `Token ID: ${tokenId}\n` +
+          `IPFS Hash: ${data.ipfsHash}\n\n` +
+          `Metadata URLs:\n` +
+          `${data.pinataUrl}\n\n` +
+          `Alternative gateways:\n${alternativeUrls}\n\n` +
+          `If the URL doesn't work immediately, wait 1-2 minutes for IPFS propagation.`
+        );
+        console.log('Metadata uploaded:', data);
+      } else {
+        alert(`Certificate Minted (Token ID: ${tokenId}), but failed to upload metadata: ${data.error}`);
+      }
+      
       loadGallery(contract);
     } catch (e) {
       console.error(e);
